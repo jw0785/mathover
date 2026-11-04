@@ -1,6 +1,8 @@
 import config from "./config";
 import * as vscode from "vscode";
 import { Tex2Svg } from "./tex2svg";
+import { CommentPanels, PanelBlock } from "./panel";
+import { svgMarkdownImage, svgSizeToPx } from "./svg";
 import { expectsSemanticTokens, getMatchableSegments, giveUpSemanticTokens } from "./scope";
 
 // wait and poll for semantic tokens to update for slow starting language server
@@ -9,6 +11,7 @@ const TOKEN_HOLD_MS = 10_000;
 const TOKEN_POLL_MS = 60_000;
 
 let tex2Svg: Tex2Svg;
+let panels: CommentPanels;
 let timeout: ReturnType<typeof setTimeout> | undefined;
 let tokenWait: { uri: string; since: number } | undefined;
 
@@ -38,6 +41,17 @@ function inlineRenderOptions(hoverMarkdown: string, endCol: number): vscode.Deco
 	};
 }
 
+function isDisplayBlock(matched: string, range: vscode.Range): boolean {
+	return matched.startsWith("$$") || !range.isSingleLine;
+}
+
+function panelBlock(range: vscode.Range, result: ReturnType<Tex2Svg["render"]>, fontSize: number): PanelBlock {
+	const body = result.svg
+		? svgMarkdownImage(svgSizeToPx(result.svg, fontSize))
+		: new vscode.MarkdownString().appendCodeblock(result.text).value;
+	return { range, body, error: result.error };
+}
+
 async function updateDecorations() {
 	const activeEditor = vscode.window.activeTextEditor;
 	if (!activeEditor) {
@@ -47,6 +61,7 @@ async function updateDecorations() {
 
 	if (config.disabledLanguages.includes(document.languageId)) {
 		clearDecorations(activeEditor);
+		panels.clear(document.uri);
 		return;
 	}
 
@@ -74,6 +89,8 @@ async function updateDecorations() {
 	const matchRegEx = new RegExp(config.matchReg, config.matchRegFlags);
 	const wrongUsage: vscode.DecorationOptions[] = [];
 	const correctUsage: vscode.DecorationOptions[] = [];
+	const panelBlocks: PanelBlock[] = [];
+	const fontSize = vscode.workspace.getConfiguration("editor", document).get<number>("fontSize") || 14;
 
 	for (const segment of segments) {
 		let match;
@@ -90,7 +107,9 @@ async function updateDecorations() {
 			);
 			const result = tex2Svg.render(latex);
 			const decoration: vscode.DecorationOptions = { range, hoverMessage: result.text };
-			if (config.inlineDisplay) {
+			if (config.commentPanel && isDisplayBlock(match[0], range)) {
+				panelBlocks.push(panelBlock(range, result, fontSize));
+			} else if (config.inlineDisplay) {
 				decoration.renderOptions = inlineRenderOptions(result.text, range.end.character);
 			}
 
@@ -104,6 +123,7 @@ async function updateDecorations() {
 
 	activeEditor.setDecorations(config.wrongDecorationType, wrongUsage);
 	activeEditor.setDecorations(config.correctDecorationType, correctUsage);
+	panels.sync(document.uri, panelBlocks);
 }
 
 function scheduleUpdate(delay = config.updateInterval) {
@@ -116,10 +136,15 @@ function scheduleUpdate(delay = config.updateInterval) {
 
 export function activate(context: vscode.ExtensionContext) {
 	tex2Svg = createTex2Svg();
+	panels = new CommentPanels();
 
 	scheduleUpdate();
 
 	context.subscriptions.push(
+		panels,
+
+		vscode.workspace.onDidCloseTextDocument(document => panels.clear(document.uri)),
+
 		vscode.window.onDidChangeActiveTextEditor(editor => {
 			if (editor) {
 				scheduleUpdate();
@@ -137,6 +162,11 @@ export function activate(context: vscode.ExtensionContext) {
 			if (event.affectsConfiguration("mathover")) {
 				config.reload();
 				tex2Svg = createTex2Svg();
+				if (!config.commentPanel) {
+					panels.clear();
+				}
+				scheduleUpdate();
+			} else if (event.affectsConfiguration("editor.fontSize")) {
 				scheduleUpdate();
 			}
 		}),

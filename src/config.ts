@@ -18,6 +18,7 @@ class Config {
 	matchRegFlags!: string;
 	disabledLanguages!: string[];
 	inlineDisplay!: boolean;
+	commentPanel!: boolean;
 	cacheSize!: number;
 	updateInterval!: number;
 	svgTextColorLight!: string;
@@ -53,6 +54,7 @@ class Config {
 		this.disabledLanguages = [...BLACKLISTED_LANGUAGES, ...userDisabledLanguages]
 			.filter(lang => !enabledLanguages.includes(lang));
 		this.inlineDisplay = get<boolean>("inlineDisplay") ?? false;
+		this.commentPanel = get<boolean>("commentPanel") ?? false;
 		this.cacheSize = get<number>("cacheSize");
 		this.updateInterval = get<number>("updateInterval");
 		this.svgTextColorLight = get<string>("svgTextColorLight");

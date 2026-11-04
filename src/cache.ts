@@ -1,14 +1,14 @@
-export class LRUCache {
+export class LRUCache<V = string> {
 
 	private capacity: number;
-	private cache: Map<string, string>;
+	private cache: Map<string, V>;
 
 	constructor(capacity = 4096) {
 		this.capacity = capacity;
 		this.cache = new Map();
 	}
 
-	get(key: string): (string | undefined) {
+	get(key: string): (V | undefined) {
 		const item = this.cache.get(key);
 		if (item) {
 			this.cache.delete(key);
@@ -19,7 +19,7 @@ export class LRUCache {
 		return item;
 	}
 
-	set(key: string, value: string) {
+	set(key: string, value: V) {
 		if (this.cache.has(key)) {
 			this.cache.delete(key);
 		}

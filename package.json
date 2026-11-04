@@ -97,6 +97,15 @@
           ],
           "description": "Experimental: also render each formula inline after its match, without hovering. Alignment and spacing are rough."
         },
+        "mathover.commentPanel": {
+          "title": "Comment Panel (Experimental)",
+          "type": "boolean",
+          "default": false,
+          "tags": [
+            "experimental"
+          ],
+          "markdownDescription": "Experimental: render display math (`$$...$$`, or any match spanning several lines) in an expanded comment thread below the block. Unlike inline display, this pushes the following lines down instead of drawing over them. Each block also shows up in the Comments view, which by default opens the first time such a file is active; set `#comments.openView#` to `never` to stop that."
+        },
         "mathover.cacheSize": {
           "title": "Cache Size",
           "default": 1024,

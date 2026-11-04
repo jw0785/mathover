@@ -8,10 +8,12 @@ import { MathML } from "mathjax-full/js/input/mathml";
 import { liteAdaptor } from "mathjax-full/js/adaptors/liteAdaptor";
 import { RegisterHTMLHandler } from "mathjax-full/js/handlers/html";
 import { AllPackages } from "mathjax-full/js/input/tex/AllPackages";
+import { svgMarkdownImage } from "./svg";
 
 type renderResult = {
 	text: string;
 	error: boolean;
+	svg?: string;
 };
 
 const adaptor = liteAdaptor();
@@ -37,7 +39,7 @@ function resolveColor(colorValue: string): string {
 
 export class Tex2Svg {
 
-	private cache: LRUCache;
+	private cache: LRUCache<{ markdown: string; svg: string }>;
 	private svgTextColor: string;
 	private svgBackgroundColor: string;
 
@@ -52,7 +54,7 @@ export class Tex2Svg {
 	public render(tex: string): renderResult {
 		const found = this.cache.get(tex);
 		if (found) {
-			return { text: found, error: false };
+			return { text: found.markdown, svg: found.svg, error: false };
 		}
 
 		let svg: string;
@@ -77,14 +79,9 @@ export class Tex2Svg {
 			svg = svg.replace("style=\"", `style="${styles.join(";")};`);
 		}
 
-		const base64 = Buffer.from(svg).toString("base64");
-		const dataUri = `data:image/svg+xml;base64,${base64}`;
-		if (dataUri.length === 0) {
-			vscode.window.showWarningMessage(`cannot parse svg: ${svg}`);
-		}
-		const uri = `![](${dataUri})`;
-		this.cache.set(tex, uri);
-		return { text: uri, error: false };
+		const markdown = svgMarkdownImage(svg);
+		this.cache.set(tex, { markdown, svg });
+		return { text: markdown, svg, error: false };
 	}
 
 }
