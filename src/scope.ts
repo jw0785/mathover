@@ -4,6 +4,11 @@ export interface TextSegment {
 	text: string;
 	offset: number;
 }
+// concatenate per line tokens to retrieve full context
+const NEXT_LINE = /^[ \t]*\r?\n[ \t]*$/;
+
+const COMMENT = 0;
+const STRING = 1;
 
 const tokenLanguages = new Set<string>();
 const noTokenLanguages = new Set<string>();
@@ -45,11 +50,11 @@ export async function getMatchableSegments(document: vscode.TextDocument): Promi
 			return undefined;
 		}
 
-		const commentType = legend.tokenTypes.indexOf("comment");
-		const stringType = legend.tokenTypes.indexOf("string");
+		// handle certain languague server split comments into various type.
+		const kinds = legend.tokenTypes.map(name => /comment/i.test(name) ? COMMENT : /string/i.test(name) ? STRING : undefined);
 
 		// Provider that never marks comments (e.g. TypeScript)
-		if (commentType === -1) {
+		if (!kinds.includes(COMMENT)) {
 			return wholeDoc;
 		}
 
@@ -64,6 +69,8 @@ export async function getMatchableSegments(document: vscode.TextDocument): Promi
 		noTokenLanguages.delete(document.languageId);
 
 		const segments: TextSegment[] = [];
+		const text = wholeDoc[0].text;
+		let prevKind: number | undefined;
 		let sawComment = false;
 		let line = 0;
 		let char = 0;
@@ -72,21 +79,24 @@ export async function getMatchableSegments(document: vscode.TextDocument): Promi
 			line += tokens.data[i];
 			char = tokens.data[i] > 0 ? tokens.data[i + 1] : char + tokens.data[i + 1];
 
-			const type = tokens.data[i + 3];
-			if (type !== commentType && type !== stringType) {
+			const kind = kinds[tokens.data[i + 3]];
+			if (kind === undefined) {
 				continue;
 			}
-			sawComment ||= type === commentType;
+			sawComment ||= kind === COMMENT;
 
 			const offset = document.offsetAt(new vscode.Position(line, char));
-			const range = new vscode.Range(line, char, line, char + tokens.data[i + 2]);
+			const token = text.slice(offset, offset + tokens.data[i + 2]);
 			const prev = segments.length > 0 ? segments[segments.length - 1] : null;
+			const prevEnd = prev ? prev.offset + prev.text.length : -1;
+			const gap = prev && offset >= prevEnd ? text.slice(prevEnd, offset) : undefined;
 
-			if (prev && offset === prev.offset + prev.text.length) {
-				prev.text += document.getText(range);
+			if (prev && gap !== undefined && (gap === "" || (kind === prevKind && NEXT_LINE.test(gap)))) {
+				prev.text += gap + token;
 			} else {
-				segments.push({ text: document.getText(range), offset });
+				segments.push({ text: token, offset });
 			}
+			prevKind = kind;
 		}
 
 		// Servers often leave comments to TextMate even when the legend lists them, and may tag
@@ -96,4 +106,23 @@ export async function getMatchableSegments(document: vscode.TextDocument): Promi
 	} catch {
 		return wholeDoc;
 	}
+}
+// Leading punctuation `///`, `//!`, `#`, `--`, `*`, `%`, `;;`, `#'` for doc string block
+const COMMENT_MARKER = /^\s*([^\p{L}\p{N}\s\\$]+)/u;
+
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+// strip leading punctuations
+export function stripCommentMarkers(tex: string, lineBefore: string): string {
+	const marker = lineBefore.match(COMMENT_MARKER)?.[1];
+	if (!marker || !tex.includes("\n")) {
+		return tex;
+	}
+	const prefix = new RegExp(`^[ \\t]*${escapeRegExp(marker)} ?`);
+	const [first, ...rest] = tex.split("\n");
+	if (!rest.every(line => prefix.test(line))) {
+		return tex;
+	}
+	return [first, ...rest.map(line => line.replace(prefix, ""))].join("\n");
 }

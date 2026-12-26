@@ -1,6 +1,19 @@
 import * as vscode from "vscode";
 
 const AUTHOR: vscode.CommentAuthorInformation = { name: "Mathover" };
+// left offset align panel content to code
+export const COMMENT_BODY_LEFT = 40;
+
+const STANDALONE = /^[^\p{L}\p{N}]*$/u;
+// `$$` also get misused for inline formula, limit panel to doc string block
+export function isDisplayBlock(document: vscode.TextDocument, range: vscode.Range, matched: string): boolean {
+	if (!matched.startsWith("$$") && range.isSingleLine) {
+		return false;
+	}
+	const before = document.lineAt(range.start).text.slice(0, range.start.character);
+	const after = document.lineAt(range.end).text.slice(range.end.character);
+	return STANDALONE.test(before) && STANDALONE.test(after);
+}
 
 export interface PanelBlock {
 	range: vscode.Range;
@@ -73,6 +86,8 @@ export class CommentPanels implements vscode.Disposable {
 		const thread = this.controller.createCommentThread(uri, block.range, [comment(block.body)]);
 		thread.canReply = false;
 		thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+		// collapse toggle
+		thread.state = vscode.CommentThreadState.Resolved;
 		return { thread, body: block.body };
 	}
 

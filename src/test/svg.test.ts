@@ -10,6 +10,13 @@ suite("svgSizeToPx", () => {
 		assert.match(out, /^<svg [^>]*height="14.82px"/);
 	});
 
+	test("pads the canvas on the left without moving the formula", () => {
+		const out = svgSizeToPx(FRACTION, 14, 28);
+		// 28px at 14px/em = 2000 viewBox units
+		assert.match(out, /^<svg [^>]*width="39.4px"/);
+		assert.match(out, /^<svg [^>]*viewBox="-2000 -705.8 2814.1 1058.6"/);
+	});
+
 	test("leaves nested elements alone", () => {
 		assert.match(svgSizeToPx(FRACTION, 14), /<rect width="3" height="4"\/>/);
 	});

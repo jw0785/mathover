@@ -1,9 +1,10 @@
 import config from "./config";
 import * as vscode from "vscode";
 import { Tex2Svg } from "./tex2svg";
-import { CommentPanels, PanelBlock } from "./panel";
+import { COMMENT_BODY_LEFT, CommentPanels, PanelBlock, isDisplayBlock } from "./panel";
 import { svgMarkdownImage, svgSizeToPx } from "./svg";
-import { expectsSemanticTokens, getMatchableSegments, giveUpSemanticTokens } from "./scope";
+import { EditorMetrics, editorMetrics, visualColumn } from "./layout";
+import { expectsSemanticTokens, getMatchableSegments, giveUpSemanticTokens, stripCommentMarkers } from "./scope";
 
 // wait and poll for semantic tokens to update for slow starting language server
 const TOKEN_POLL_INTERVAL = 1000;
@@ -35,19 +36,18 @@ function inlineRenderOptions(hoverMarkdown: string, endCol: number): vscode.Deco
 		after: {
 			contentIconPath: vscode.Uri.parse(dataUri),
 			margin: `0 0 0 ${padCols}ch`,
+			// the backdrop VS Code paints behind comment panels, so inline and block formulas match
+			backgroundColor: new vscode.ThemeColor("peekViewResult.background"),
 			// only way is as css string
 			textDecoration: "none; padding: 0 0 1ex 0",
 		},
 	};
 }
-
-function isDisplayBlock(matched: string, range: vscode.Range): boolean {
-	return matched.startsWith("$$") || !range.isSingleLine;
-}
-
-function panelBlock(range: vscode.Range, result: ReturnType<Tex2Svg["render"]>, fontSize: number): PanelBlock {
+// pad images, factor in panel initial offset 
+function panelBlock(range: vscode.Range, result: ReturnType<Tex2Svg["render"]>, metrics: EditorMetrics, column: number): PanelBlock {
+	const padLeft = metrics.contentLeft - COMMENT_BODY_LEFT + column * metrics.charWidth;
 	const body = result.svg
-		? svgMarkdownImage(svgSizeToPx(result.svg, fontSize))
+		? svgMarkdownImage(svgSizeToPx(result.svg, metrics.fontSize, padLeft))
 		: new vscode.MarkdownString().appendCodeblock(result.text).value;
 	return { range, body, error: result.error };
 }
@@ -90,7 +90,8 @@ async function updateDecorations() {
 	const wrongUsage: vscode.DecorationOptions[] = [];
 	const correctUsage: vscode.DecorationOptions[] = [];
 	const panelBlocks: PanelBlock[] = [];
-	const fontSize = vscode.workspace.getConfiguration("editor", document).get<number>("fontSize") || 14;
+	const metrics = editorMetrics(document);
+	const tabSize = typeof activeEditor.options.tabSize === "number" ? activeEditor.options.tabSize : 4;
 
 	for (const segment of segments) {
 		let match;
@@ -105,10 +106,12 @@ async function updateDecorations() {
 				document.positionAt(start),
 				document.positionAt(end)
 			);
-			const result = tex2Svg.render(latex);
+			const lineBefore = document.lineAt(range.start).text.slice(0, range.start.character);
+			const result = tex2Svg.render(stripCommentMarkers(latex, lineBefore));
 			const decoration: vscode.DecorationOptions = { range, hoverMessage: result.text };
-			if (config.commentPanel && isDisplayBlock(match[0], range)) {
-				panelBlocks.push(panelBlock(range, result, fontSize));
+			if (config.inlineDisplay && isDisplayBlock(document, range, match[0])) {
+				const column = visualColumn(document.lineAt(range.start).text, range.start.character, tabSize);
+				panelBlocks.push(panelBlock(range, result, metrics, column));
 			} else if (config.inlineDisplay) {
 				decoration.renderOptions = inlineRenderOptions(result.text, range.end.character);
 			}
@@ -162,11 +165,11 @@ export function activate(context: vscode.ExtensionContext) {
 			if (event.affectsConfiguration("mathover")) {
 				config.reload();
 				tex2Svg = createTex2Svg();
-				if (!config.commentPanel) {
+				if (!config.inlineDisplay) {
 					panels.clear();
 				}
 				scheduleUpdate();
-			} else if (event.affectsConfiguration("editor.fontSize")) {
+			} else if (event.affectsConfiguration("editor")) {
 				scheduleUpdate();
 			}
 		}),

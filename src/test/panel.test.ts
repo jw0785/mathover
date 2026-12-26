@@ -1,6 +1,6 @@
 import * as assert from "assert";
 import * as vscode from "vscode";
-import { CommentPanels, PanelBlock } from "../panel";
+import { CommentPanels, PanelBlock, isDisplayBlock } from "../panel";
 
 const uri = vscode.Uri.parse("untitled:panel-test.py");
 
@@ -12,6 +12,35 @@ function bodyOf(thread: vscode.CommentThread): string {
 	const body = thread.comments[0].body;
 	return typeof body === "string" ? body : body.value;
 }
+
+suite("isDisplayBlock", () => {
+	// Classifies the first match of the markdown preset's pattern in `content`.
+	async function classify(content: string): Promise<boolean> {
+		const document = await vscode.workspace.openTextDocument({ content, language: "python" });
+		const match = /\$\$(.+?)\$\$|\$(?!\$)(.+?)\$(?!\$)/s.exec(content)!;
+		const range = new vscode.Range(document.positionAt(match.index), document.positionAt(match.index + match[0].length));
+		return isDisplayBlock(document, range, match[0]);
+	}
+
+	test("multi-line $$ block on its own lines", async () => {
+		assert.strictEqual(await classify("    r\"\"\"\n    $$\n    \\frac{a}{b}\n    $$\n    \"\"\""), true);
+	});
+
+	test("single-line $$ alone on its line, behind a comment marker or before punctuation", async () => {
+		assert.strictEqual(await classify("x = 1\n# $$ \\frac{a}{b} $$\n"), true);
+		assert.strictEqual(await classify("    $$E = mc^2$$.\n"), true);
+	});
+
+	test("$$ used mid-sentence stays inline", async () => {
+		assert.strictEqual(await classify("# the energy $$E = mc^2$$ here\n"), false);
+		assert.strictEqual(await classify("# so $$E = mc^2$$\n"), false);
+	});
+
+	test("$...$ stays inline, even wrapped across lines", async () => {
+		assert.strictEqual(await classify("    $x^2$\n"), false);
+		assert.strictEqual(await classify("# the sum $a +\n# b$ is small\n"), false);
+	});
+});
 
 suite("CommentPanels", () => {
 	let panels: CommentPanels;
@@ -31,6 +60,7 @@ suite("CommentPanels", () => {
 		for (const thread of threads) {
 			assert.strictEqual(thread.canReply, false);
 			assert.strictEqual(thread.collapsibleState, vscode.CommentThreadCollapsibleState.Expanded);
+			assert.strictEqual(thread.state, vscode.CommentThreadState.Resolved);
 		}
 		assert.deepStrictEqual(threads.map(bodyOf), ["a", "b"]);
 	});
